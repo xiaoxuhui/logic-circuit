@@ -166,7 +166,7 @@
     const [unusedX, unusedY] = origin(Math.max(3, returnById.size + 2), 0);
     const externalInputs = new Set(inputs.map(input => input.expression));
     let unused = 0;
-    const inputPorts = inputs.map(({ label, value, expression }) => {
+    const inputPorts = inputs.map(({ id, group, bit, label, value, expression }) => {
       const producer = signal.get(expression);
       if (!producer) {
         // Keep unneeded inputs in a compact bank outside the feedback routes.
@@ -174,7 +174,7 @@
         portWords.push({ word: 'INPUT', x: x - 119, y: y - 8 });
         unused++;
         placeEater(x, y);
-        return { label, value, x, y, routed: false };
+        return { id, group, bit, label, value, x, y, routed: false };
       }
       const [x0, y0] = origin(producer.column, producer.row);
       if (rleInputs) {
@@ -183,12 +183,12 @@
         placeBlock(x - 12, y + 11);
         placeBlock(x + 11, y - 12);
         if (!value) placeEater(x, y);
-        return { label, value, x, y, routed: true, switchRLE: eaterRLE };
+        return { id, group, bit, label, value, x, y, routed: true, switchRLE: eaterRLE };
       }
       const x = x0 + 100, y = y0 + (value ? 160 : 100);
       if (value) placeBlock(x, y);
       else placeEater(x, y);
-      return { label, value, x, y, routed: true };
+      return { id, group, bit, label, value, x, y, routed: true };
     });
     const registerGuns = new Map();
     for (const item of producers) {

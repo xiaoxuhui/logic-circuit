@@ -21,7 +21,7 @@ function load() {
   world = null;
   const pattern = LogicGollyExport.buildPattern(source,{loop:true});
   world = new LogicConwayLife.World(pattern.cells);
-  inputs = pattern.inputs.map(({label,value,x,y,switchRLE}) => ({label,value,x,y,editable:!!switchRLE,cells:switchRLE ? switchCells(switchRLE) : []}));
+  inputs = pattern.inputs.map(({id,group,bit,label,value,x,y,switchRLE,routed}) => ({id,group,bit,label,value,x,y,routed,editable:!!switchRLE||routed===false,cells:switchRLE ? switchCells(switchRLE) : []}));
   outputs = pattern.outputs.filter(output => !output.delayId);
   period = pattern.period || 0;
   settleAt = settleDuration = pattern.generation;
@@ -37,13 +37,14 @@ function report(fit = false, notice = '') {
     reading = { generation, values:outputs.map(({x,y}) => Number(probeShape.every(([dx,dy]) => world.get(x+dx,y+dy)))) };
   }
   postMessage({type:'state',generation,period,openLoop,notice,reading,
-    inputs:inputs.map(({label,value,x,y,editable}) => ({label,value,x,y,editable})),
+    inputs:inputs.map(({id,group,bit,label,value,x,y,editable}) => ({id,group,bit,label,value,x,y,editable})),
     outputs, bounds:fit ? world.bounds : null});
 }
 
 function toggle(index) {
   const input = inputs[index];
   if (!input?.editable) return '';
+  if(input.routed===false){input.value=1-input.value;return '';}
   // At this phase the eater is intact and the next ship is outside the switch footprint.
   const phase = world.generation % 60;
   if (phase) world.advance(60-phase);

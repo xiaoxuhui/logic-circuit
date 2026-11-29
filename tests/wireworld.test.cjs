@@ -81,3 +81,62 @@ test('conversion cancels consecutive XOR-one operations and omits fixed zero bra
 test('simplification never cancels NOT gates across an intervening OR or across delay state',()=>{
   const source={version:1,definitions:{},nodes:[n('a','input'),n('b','input',0,160),n('nb','nand',200),n('mid','nand',400),n('outnot','nand',600),n('o','output',800)],wires:[wire('b1','b','nb'),wire('b2','b','nb',1),wire('a','a','mid'),wire('nb','nb','mid',1),wire('m1','mid','outnot'),wire('m2','mid','outnot',1),wire('q','outnot','o')]},board=K.build(source);assert.ok(board.modules.some(p=>p.type==='or'||p.type==='nand'));for(let row=0;row<4;row++)assert.deepEqual(run(board,Object.fromEntries(board.inputs.filter(p=>p.type==='input').map((p,i)=>[p.id,row>>i&1]))).outputs,[(row&1)&(1-(row>>1&1))]);
 });
+
+test('three-XOR crossings preserve changing pulse streams without ghost pulses',()=>{
+  const board=K.buildCrossover(),world=new W.World(board.basePattern),latency=board.outputs[0].ready-16;
+  assert.equal(board.outputs[1].ready,board.outputs[0].ready);
+  const rows=Array.from({length:64},(_,i)=>(i*13^(i>>2))&3);
+  for(let generation=0;generation<rows.length*16+latency+16;generation++){
+    if(generation%16===0&&generation/16<rows.length){
+      const row=rows[generation/16],changes=[];
+      for(const [index,y] of [0,60].entries())if(row>>index&1)changes.push([0,y,W.HEAD],[-1,y,W.TAIL]);
+      if(changes.length)world.edit(changes);
+    }
+    for(let index=0;index<2;index++){
+      const age=generation-latency,row=age>=0&&age%16===0?rows[age/16]||0:0;
+      const expected=age>=0&&age%16===0?row>>(1-index)&1:0,port=board.outputs[index];
+      assert.equal(Number(world.get(port.x,port.y)===W.HEAD),expected,`generation ${generation}, output ${index}`);
+    }
+    world.step(false);
+  }
+});
+
+test('live switches preserve the world and input phase, and tick publishes complete samples',async()=>{
+  let latest,replacements=0,error;
+  const control=W.createController(data=>{if(data.status)latest=data.status;if(data.pattern)replacements++;if(data.error)error=data.error;},K);
+  const wait=async()=>{const until=Date.now()+10000;while(latest.running&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,5));assert.equal(error,undefined);assert.equal(latest.running,false);};
+  try{
+    control.handle({type:'convert',state:K.crossoverSource()});
+    for(const row of [1,3,2,0,2,1]){
+      control.handle({type:'step'});const generation=latest.generation;
+      for(let bit=0;bit<2;bit++)control.handle({type:'input',id:latest.inputs[bit].id,value:row>>bit&1});
+      assert.equal(latest.generation,generation,'input does not rewind or advance the world');
+      assert.equal(replacements,1,'input does not reinstall the board');
+      assert.ok(latest.outputs.every(p=>p.value===null),'previous reading is invalid while the new signal travels');
+      control.handle({type:'tick'});await wait();
+      assert.ok(latest.generation>generation);assert.equal(latest.generation%K.PERIOD,0);
+      assert.deepEqual(latest.outputs.map(p=>p.value),[row>>1&1,row&1]);
+      assert.equal(replacements,1);
+    }
+    const generation=latest.generation;
+    control.handle({type:'tick'});await wait();
+    assert.equal(latest.generation,generation+K.PERIOD,'a ready circuit advances exactly one clock');
+  }finally{control.destroy();}
+});
+
+test('changing signal states retains the compiled neighbour graph and matches fresh native evolution',()=>{
+  const world=new W.World(W.sample('signal'));world.step();const topology=world.topology;
+  const edits=[[-12,0,W.HEAD],[-13,0,W.TAIL],[-21,0,W.WIRE]];
+  world.edit(edits);assert.equal(world.topology,topology);
+  const reference=new W.World(world.snapshot());
+  for(let i=0;i<40;i++){world.step();reference.step();assert.deepEqual(sorted(world.snapshot()),sorted(reference.snapshot()));}
+});
+
+test('a self-fed high delay starts with a complete physical stream, not a circulating empty packet',()=>{
+  const source={version:1,definitions:{},nodes:[n('d','delay'),n('o','output',250)],wires:[wire('loop','d','d'),wire('out','d','o')],delayState:{'root/d':1}},board=K.build(source),world=new W.World(K.activate(board));
+  const initial=sorted(world.snapshot());
+  for(let clock=0;clock<160;clock++){
+    for(let generation=0;generation<K.PERIOD;generation++)world.step(false);
+    assert.deepEqual(sorted(world.snapshot()),initial,`native cells changed on clock ${clock}`);
+  }
+});

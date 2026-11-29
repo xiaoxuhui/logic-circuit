@@ -169,7 +169,7 @@
       block(x - 14, y + 24);
       return { label, x, y, ...(delayId ? { delayId } : {}) };
     });
-    const inputPorts = inputs.map(({ label, value, expression }, index) => {
+    const inputPorts = inputs.map(({ id, group, bit, label, value, expression }, index) => {
       const producer = signal.get(expression);
       const column = producer ? producer.column : index % 8;
       const row = producer ? producer.row : -1 - Math.floor(index / 8);
@@ -177,11 +177,11 @@
       portWords.push({ word: 'INPUT', x: x + 10, y: y + 42 });
       if (!producer) {
         put(column, row, 'end', 0, 0);
-        return { label, value, x, y, routed: false };
+        return { id, group, bit, label, value, x, y, routed: false };
       }
       block(x - 8, y + 13);
       block(x + 11, y - 12);
-      return { label, value, x, y, routed: true, switchRLE: eaterRLE };
+      return { id, group, bit, label, value, x, y, routed: true, switchRLE: eaterRLE };
     });
     const registers = updates.map(({ delayId: id, initialValue }) => ({ id, initialValue, gun: null }));
     // Include the source tile and the longest path from the input bank to any output.

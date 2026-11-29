@@ -54,6 +54,7 @@
   }
 
   function ports(container, data, interactive) {
+    if(interactive){window.LogicInputPanel.render(container,data,(_port,index)=>{if(pendingToggles.has(index))pendingToggles.delete(index);else pendingToggles.add(index);flushToggle();},locate);return;}
     const active=document.activeElement;
     const focusIndex=container.contains(active) ? active.dataset.lifeIndex : undefined;
     const controls = data.map((port,index)=>{

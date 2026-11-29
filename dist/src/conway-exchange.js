@@ -85,7 +85,7 @@
     if (!outputs.length) throw Error('请先添加输出指示灯，再转换电路');
     const inputs = sourceNodes.filter(p => p.type === 'input' && !p.constant && !p.forced)
       .sort((a, b) => a.sourceY - b.sourceY || a.sourceX - b.sourceX || b.bit - a.bit)
-      .map(p => ({ label: p.label, value: p.value, expression: expressions.get(p) }));
+      .map(p => ({ id:p.id, group:p.scope+"/"+p.node, bit:p.bit, label: p.label, value: p.value, expression: expressions.get(p) }));
     const registers = sourceNodes.filter(p => p.type === 'delay').map(p => expressions.get(p));
     return { inputs, registers, outputs: outputs.map(p => ({
       label: p.label + (p.type === 'delay' ? '·下一步' : ''),
