@@ -34,7 +34,9 @@
           for(const [direction,ports] of [['in',def.inputs],['out',def.outputs]])ports.forEach((boundary,index)=>{
             for(let bit=0;bit<boundary.width;bit++){
               const outer=p(direction,index,bit),inner=port(child,boundary.id,direction==='in'?'out':'in',0,bit);
-              link(direction==='in'?outer:inner,direction==='in'?inner:outer,child+'/boundary:'+direction+':'+index+':'+bit);
+              // Package inputs share the inner wire in both directions.
+              if(direction==='in')join(outer,inner);
+              else link(inner,outer,child+'/boundary:'+direction+':'+index+':'+bit);
             }
           });
           continue;

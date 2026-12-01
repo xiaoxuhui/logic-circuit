@@ -168,21 +168,59 @@
   }
   function project(p,a,b){const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return {x:a.x+t*dx,y:a.y+t*dy};}
   const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-  function nets(state){
+  function nets(state,interfaceFor){
+    interfaceFor=interfaceFor||(state.nodes.some(n=>n.type==='custom')?definitionInterfaces(state.definitions||{}):null);
     const ws=state.wires,parent=ws.map((_,i)=>i),find=i=>parent[i]===i?i:(parent[i]=find(parent[i]));
     const join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[a]=b;};
-    const allPorts=state.nodes.flatMap(n=>ports(n,state.definitions)),portByKey=new Map(allPorts.map(p=>[key(p),p])),owners=new Map(),free=[];
+    const nodesById=new Map(state.nodes.map(n=>[n.id,n])),allPorts=state.nodes.flatMap(n=>ports(n,state.definitions)),portByKey=new Map(allPorts.map(p=>[key(p),p])),owners=new Map(),free=[];
     const ends=ws.map((w,i)=>[w.a,w.b].map(e=>{if(!e.node){free.push({i,p:e});return e;}const k=key(e);if(owners.has(k))join(i,owners.get(k));else owners.set(k,i);return portByKey.get(k);}));
     const paths=ws.map((w,i)=>{const [a,b]=ends[i],x=(a.x+b.x)/2;return Array.isArray(w.via)?[a,...w.via,b]:[a,{x,y:a.y},{x,y:b.y},b];});
     // Only free endpoints can join the middle of another wire. Port-to-port
     // connections use the index above; mere path crossings stay separate.
     for(const {i,p} of free)for(let j=0;j<ws.length;j++)if(i!==j)for(let k=1;k<paths[j].length;k++)if(distance(p,project(p,paths[j][k-1],paths[j][k]))<0.05){join(i,j);break;}
+    // Inputs sharing an internal wire are the same external network as well.
+    // Attach free endpoints before joining these aliases, including unwired
+    // boundary ports whose sibling is connected outside the package.
+    for(const p of allPorts)for(const {i,p:e} of free)if(distance(e,p)<0.05){const k=key(p);if(owners.has(k))join(i,owners.get(k));else owners.set(k,i);}
+    const aliases=[];
+    for(const n of state.nodes)if(n.type==='custom')for(const ports of interfaceFor(n.def).aliases){
+      const keys=ports.map(port=>key({node:n.id,dir:'in',port})),connected=keys.filter(k=>owners.has(k));
+      if(connected.length){const first=owners.get(connected[0]);for(const k of connected)join(first,owners.get(k));for(const k of keys)owners.set(k,first);aliases.push(keys);}
+    }
     const groups=new Map(),portNet=new Map(),wireNet=new Map();
     ws.forEach((w,i)=>{const id=find(i);if(!groups.has(id))groups.set(id,{id,drivers:new Map(),ports:new Map(),wires:[]});const g=groups.get(id);g.wires.push(w.id);wireNet.set(w.id,id);for(const e of [w.a,w.b])if(e.node){const k=key(e),p=portByKey.get(k);g.ports.set(k,p);portNet.set(k,id);if(e.dir==='out')g.drivers.set(k,p);}});
     // A free endpoint placed exactly on a port also attaches to it.
     for(const p of allPorts)for(const {i,p:e} of free)if(distance(e,p)<0.05){const g=groups.get(find(i)),k=key(p);g.ports.set(k,p);portNet.set(k,g.id);if(p.dir==='out')g.drivers.set(k,p);}
-    for(const g of groups.values()){const sources=[...(g.drivers.size?g.drivers:g.ports).values()];g.width=sources.reduce((bits,p)=>Math.max(bits,p.width),1);}
+    for(const keys of aliases){const g=groups.get(find(owners.get(keys[0])));for(const k of keys){g.ports.set(k,portByKey.get(k));portNet.set(k,g.id);}}
+    for(const g of groups.values()){
+      g.reverseDrivers=new Map();
+      for(const [k,p] of g.ports)if(p.dir==='in'){
+        const n=nodesById.get(p.node);
+        if(n.type==='custom'&&interfaceFor(n.def).returns[p.port])g.reverseDrivers.set(k,p);
+      }
+    }
+    for(const g of groups.values()){const drivers=[...g.drivers.values(),...g.reverseDrivers.values()],sources=drivers.length?drivers:[...g.ports.values()];g.width=sources.reduce((bits,p)=>Math.max(bits,p.width),1);}
     return {groups,portNet,wireNet};
+  }
+  function definitionInterfaces(defs,tables=compiledTables(defs)){
+    if(tables.interfaces)return tables.interfaces;
+    const summaries=new Map(),visiting=new Set();
+    function get(id){
+      if(summaries.has(id))return summaries.get(id);
+      if(visiting.has(id))throw Error('自定义门循环依赖');
+      visiting.add(id);const d=(tables.definitions||defs)[id];
+      if(!d)throw Error('自定义门不存在');
+      const net=nets({...d,definitions:tables.definitions||defs},get),boundary=new Set(d.inputs.map(p=>p.id)),aliases=new Map();
+      const returns=d.inputs.map((p,index)=>{
+        const groupId=net.portNet.get(key({node:p.id,dir:'out',port:0})),g=net.groups.get(groupId);
+        if(!g)return false;
+        if(!aliases.has(groupId))aliases.set(groupId,[]);aliases.get(groupId).push(index);
+        return [...g.drivers.values()].some(driver=>!boundary.has(driver.node))||g.reverseDrivers.size>0;
+      });
+      const summary={returns,aliases:[...aliases.values()].filter(ports=>ports.length>1)};
+      visiting.delete(id);summaries.set(id,summary);return summary;
+    }
+    tables.interfaces=get;return get;
   }
   const tableCache=new WeakMap(),sharedTableCache=new Map();
   function compiledTables(defs){
@@ -216,8 +254,8 @@
         if(rows.has(k)){if(stats)stats.tableHits++;return rows.get(k);}
         if(stats)stats.tableMisses++;
         const memory=Object.fromEntries(registers.map((p,i)=>[scope+'/'+p.path,packBits(state[i])])),overrides=Object.fromEntries(d.inputs.map((p,i)=>[p.id,ins[i]]));
-        const sim=simulate(local,overrides,1,{memory,scope,tables,topologyCache,stats,captureNext:true});
-        const result={outputs:d.outputs.map(p=>sim.outputs[p.id]),next:registers.map(p=>sim.nextDelayState[scope+'/'+p.path]||0),issues:sim.issues,...(d.nameWire?{nameValue:sim.wires[d.nameWire]}:{})};
+        const sim=simulate(local,overrides,1,{memory,scope,tables,topologyCache,stats,captureNext:true,boundaryInputs:d.inputs});
+        const result={outputs:d.outputs.map(p=>sim.outputs[p.id]),inputDrives:sim.inputDrives,next:registers.map(p=>sim.nextDelayState[scope+'/'+p.path]||0),issues:sim.issues,...(d.nameWire?{nameValue:sim.wires[d.nameWire]}:{})};
         const bytes=2*(k.length+JSON.stringify(result).length);
         if(bytes<=4*1024*1024){while(rows.size>=4096||cachedBytes+bytes>4*1024*1024){const oldest=rows.keys().next().value;cachedBytes-=rowSizes.get(oldest);rows.delete(oldest);rowSizes.delete(oldest);}rows.set(k,result);rowSizes.set(k,bytes);cachedBytes+=bytes;}return result;
       }};
@@ -246,8 +284,8 @@
   function simulationTopology(state,context){
     const signature=JSON.stringify([state.nodes.map(({value,...n})=>n),state.wires]),cache=context.topologyCache||context.session?.topologies;
     if(cache?.has(signature))return {signature,...cache.get(signature)};
-    const net=nets(state),ps=new Map(state.nodes.map(n=>[n.id,ports(n,state.definitions)])),deps=new Map(),followers=new Map();
-    for(const n of state.nodes){const dependencies=new Set();if(!['input','delay'].includes(n.type))for(const p of ps.get(n.id).filter(p=>p.dir==='in')){const g=net.groups.get(net.portNet.get(key(p)));if(g)for(const driver of g.drivers.values())dependencies.add(driver.node);}deps.set(n.id,dependencies);for(const id of dependencies){if(!followers.has(id))followers.set(id,[]);followers.get(id).push(n.id);}}
+    const net=nets(state,definitionInterfaces(state.definitions||{},context.tables||compiledTables(state.definitions||{}))),ps=new Map(state.nodes.map(n=>[n.id,ports(n,state.definitions)])),deps=new Map(),followers=new Map();
+    for(const n of state.nodes){const dependencies=new Set();if(!['input','delay'].includes(n.type))for(const p of ps.get(n.id).filter(p=>p.dir==='in')){const g=net.groups.get(net.portNet.get(key(p)));if(g)for(const driver of [...g.drivers.values(),...g.reverseDrivers.values()])dependencies.add(driver.node);}deps.set(n.id,dependencies);for(const id of dependencies){if(!followers.has(id))followers.set(id,[]);followers.get(id).push(n.id);}}
     const order=state.nodes.filter(n=>!deps.get(n.id).size).map(n=>n.id);
     for(let head=0;head<order.length;head++)for(const id of followers.get(order[head])||[]){const d=deps.get(id);d.delete(order[head]);if(!d.size)order.push(id);}
     const topology={net,ps,order:order.length===state.nodes.length?order:null};
@@ -268,31 +306,45 @@
     const forced=new Map();for(const [id,bits] of Object.entries(context.scope==='root'?{...(state.wireOverrides||{}),...(scopedOverrides.root||{})}:scopedOverrides[context.scope]||{})){const group=net.wireNet.get(id);if(group!==undefined)forced.set(group,bits);}
     const low=w=>Array(w).fill(0);
     for(const n of state.nodes)values[n.id]=spec(n,defs).outputs.map(low);
-    function read(p,prev){const id=net.portNet.get(key(p));if(id===undefined)return low(p.width);if(forced.has(id))return bitArray(packBits(forced.get(id)),p.width);const g=net.groups.get(id);if(g.drivers.size===1){const d=g.drivers.values().next().value,bits=prev[d.node]?.[d.port];return !bits?low(p.width):bits.length===p.width?bits:Array.from({length:p.width},(_,i)=>bits[i]||0);}const result=low(p.width);for(const d of g.drivers.values()){const bits=prev[d.node]?.[d.port];if(bits)for(let i=0;i<p.width;i++)result[i]|=bits[i]||0;}return result;}
-    let current=values,settled=false;
+    let current=values,currentBack={},settled=false;
+    function read(p,prev,back=currentBack,exclude){
+      const id=net.portNet.get(key(p));if(id===undefined)return low(p.width);if(forced.has(id))return bitArray(packBits(forced.get(id)),p.width);
+      const g=net.groups.get(id);
+      if(g.drivers.size===1&&!g.reverseDrivers.size&&!exclude){const d=g.drivers.values().next().value,bits=prev[d.node]?.[d.port];return !bits?low(p.width):bits.length===p.width?bits:Array.from({length:p.width},(_,i)=>bits[i]||0);}
+      const result=low(p.width),merge=bits=>{if(bits)for(let i=0;i<p.width;i++)result[i]|=bits[i]||0;};
+      for(const d of g.drivers.values())if(!exclude?.has(d.node))merge(prev[d.node]?.[d.port]);
+      for(const d of g.reverseDrivers.values())merge(back[d.node]?.[d.port]);
+      return result;
+    }
+
     const byId=new Map(state.nodes.map(n=>[n.id,n])),ordered=topology.order&&context.useTopological!==false?topology.order.map(id=>byId.get(id)):null;
     for(let step=0;step<(ordered?1:Math.min(state.nodes.length+4,512));step++){
-      const next={};
+      issues.clear();
+      const next={},nextBack={};
       for(const n of ordered||state.nodes){
         if(context.stats)context.stats.nodeEvaluations++;
-        const ins=ps.get(n.id).filter(p=>p.dir==='in').map(p=>read(p,ordered?next:current));
+        const ins=ps.get(n.id).filter(p=>p.dir==='in').map(p=>read(p,ordered?next:current,ordered?nextBack:currentBack));
         if(n.type==='input')next[n.id]=[(!n.constant&&overrides[n.id])||bitArray(n.value||0,width(n))];
         else if(n.type==='output')next[n.id]=[];
         else if(n.type==='delay')next[n.id]=[bitArray(context.memory[context.scope+'/'+n.id]||0,width(n))];
         else if(n.type==='nand')next[n.id]=[[1-(ins[0][0]&ins[1][0])]];
         else if(n.type==='hub')next[n.id]=[ins.map(v=>v[0])];
         else if(n.type==='splitter')next[n.id]=ins[0].map(v=>[v]);
-        else {const d=defs[n.def],table=tables&&tableFor(n.def,defs,tables);if(table?.eligible&&!blocked(context.scope+'/'+n.id)){const row=lookupState(table,ins,context.scope+'/'+n.id,context);next[n.id]=row.outputs;if(d.nameWire)nameValues[n.id]={bits:row.nameValue,fraction:table.nameFraction};row.issues.forEach(x=>issues.add(x));}else{const input={};d.inputs.forEach((p,i)=>input[p.id]=ins[i]);const sub=simulate({nodes:d.nodes,wires:d.wires,definitions:defs},input,depth+1,{...context,tables,memory:context.memory,scope:context.scope+'/'+n.id,captureNext:false});next[n.id]=d.outputs.map(p=>sub.outputs[p.id]);if(d.nameWire)nameValues[n.id]={bits:sub.wires[d.nameWire],fraction:wireFractionBits({...d,definitions:defs},d.nameWire)};sub.issues.forEach(x=>issues.add(x));}}
+        else {const d=defs[n.def],table=tables&&tableFor(n.def,defs,tables);if(table?.eligible&&!blocked(context.scope+'/'+n.id)){const row=lookupState(table,ins,context.scope+'/'+n.id,context);next[n.id]=row.outputs;nextBack[n.id]=row.inputDrives;if(d.nameWire)nameValues[n.id]={bits:row.nameValue,fraction:table.nameFraction};row.issues.forEach(x=>issues.add(x));}else{const input={};d.inputs.forEach((p,i)=>input[p.id]=ins[i]);const sub=simulate({nodes:d.nodes,wires:d.wires,definitions:defs},input,depth+1,{...context,tables,memory:context.memory,scope:context.scope+'/'+n.id,captureNext:false,boundaryInputs:d.inputs});next[n.id]=d.outputs.map(p=>sub.outputs[p.id]);nextBack[n.id]=sub.inputDrives;if(d.nameWire)nameValues[n.id]={bits:sub.wires[d.nameWire],fraction:wireFractionBits({...d,definitions:defs},d.nameWire)};sub.issues.forEach(x=>issues.add(x));}}
       }
-      if(ordered||JSON.stringify(next)===JSON.stringify(current)){current=next;settled=true;break;}current=next;
+      if(ordered||JSON.stringify([next,nextBack])===JSON.stringify([current,currentBack])){current=next;currentBack=nextBack;settled=true;break;}current=next;currentBack=nextBack;
     }
-    if(!settled){issues.add('电路未收敛，请检查反馈回路；计算元件输出已设为低电平');for(const n of state.nodes)if(!['input','delay'].includes(n.type))current[n.id]=spec(n,defs).outputs.map(low);}
+    if(!settled){issues.add('电路未收敛，请检查反馈回路；计算元件输出已设为低电平');for(const n of state.nodes)if(!['input','delay'].includes(n.type))current[n.id]=spec(n,defs).outputs.map(low);currentBack={};}
     for(const n of state.nodes)if(n.type==='output')outputs[n.id]=read(ps.get(n.id)[0],current);
     const wires={},portValues={};
-    for(const n of state.nodes)for(const p of ps.get(n.id))portValues[key(p)]=p.dir==='out'&&!forced.has(net.portNet.get(key(p)))?current[n.id][p.port]:read(p,current);
+    for(const n of state.nodes)for(const p of ps.get(n.id))portValues[key(p)]=net.portNet.has(key(p))?read(p,current):p.dir==='out'?current[n.id][p.port]:currentBack[n.id]?.[p.port]||low(p.width);
     for(const w of state.wires){const g=net.groups.get(net.wireNet.get(w.id)),p=g.drivers.values().next().value||[...g.ports.values()].find(p=>p.width===g.width)||g.ports.values().next().value;wires[w.id]=forced.get(g.id)||(p?read({...p,width:g.width},current):[0]);}
     const definitionModes={};if(depth===0&&tables)for(const id of Object.keys(defs)){const table=tableFor(id,defs,tables);definitionModes[id]=table.eligible?(table.stateBits?'状态真值表':'真值表'):table.reason;}
-    const result={values:current,outputs,nameValues,wires,portValues,issues:[...issues],definitionModes,forcedWires:state.wires.filter(w=>forced.has(net.wireNet.get(w.id))).map(w=>w.id)};
+    // A return driver must exclude the incoming boundary sources. Echoing the
+    // whole input network would create a false latch out of its previous value.
+    const boundaryIds=new Set((context.boundaryInputs||[]).map(p=>p.id));
+    const inputDrives=(context.boundaryInputs||[]).map(p=>read({node:p.id,dir:'out',port:0,width:p.width},current,currentBack,boundaryIds));
+    const result={values:current,outputs,nameValues,wires,portValues,inputDrives,issues:[...issues],definitionModes,forcedWires:state.wires.filter(w=>forced.has(net.wireNet.get(w.id))).map(w=>w.id)};
     if(context.captureNext){
       const nextDelayState={};
       for(const n of state.nodes){
@@ -301,7 +353,7 @@
         else if(n.type==='custom'){
           const d=defs[n.def],table=tables&&tableFor(n.def,defs,tables);
           if(table?.eligible&&!blocked(scope)){if(!table.registers.length)continue;const row=lookupState(table,ins,scope,context);table.registers.forEach((p,i)=>nextDelayState[scope+'/'+p.path]=row.next[i]);}
-          else {const input=Object.fromEntries(d.inputs.map((p,i)=>[p.id,ins[i]])),sub=simulate({nodes:d.nodes,wires:d.wires,definitions:defs},input,depth+1,{...context,tables,scope,captureNext:true});Object.assign(nextDelayState,sub.nextDelayState);}
+          else {const input=Object.fromEntries(d.inputs.map((p,i)=>[p.id,ins[i]])),sub=simulate({nodes:d.nodes,wires:d.wires,definitions:defs},input,depth+1,{...context,tables,scope,captureNext:true,boundaryInputs:d.inputs});Object.assign(nextDelayState,sub.nextDelayState);}
         }
       }
       result.nextDelayState=nextDelayState;

@@ -10,7 +10,7 @@ const Library = require('../src/vendor/conway/logic-function-library');
 const parseDefault = item => Parse.parse(Expand.instantiateFunction(item,
   Object.fromEntries(item.inputs.map(input => [input.name, input.defaultValue]))));
 
-test('a custom wired OR keeps its inputs separate from its output and sibling branches', () => {
+test('a custom wired OR returns through its joined inputs into external sibling branches', () => {
   for(const bits of [1,3]){
     const wire=(id,from,to,port=0)=>({id,a:{node:from,dir:'out',port:0},b:{node:to,dir:'in',port}});
     const definition=Core.makeDefinition({nodes:[
@@ -23,9 +23,10 @@ test('a custom wired OR keeps its inputs separate from its output and sibling br
       wires:[wire('a','a','gate'),wire('b','b','gate',1),wire('o','gate','o'),wire('branch','a','branch')]};
     for(let a=0;a<2**bits;a++)for(let b=0;b<2**bits;b++){
       source.nodes[0].value=a;source.nodes[1].value=b;
-      const expected=Object.values(Core.simulate(source).outputs).flat();
+      const result=Core.simulate(source),expected=Object.values(result.outputs).flat();
+      assert.deepEqual(result.outputs.branch,Core.bitArray(a|b,bits));
       const actual=Exchange.exportFunctions(source).functions.map(item=>parseDefault(item).expected);
-      assert.deepEqual(actual,expected,`${bits} bits, ${a} OR ${b}, with independent A output`);
+      assert.deepEqual(actual,expected,`${bits} bits, ${a} OR ${b}, with physical input backflow`);
     }
   }
 });
