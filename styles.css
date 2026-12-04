@@ -80,3 +80,5 @@ dialog.minecraft-mode{position:fixed;inset:0;width:100vw;height:100dvh;max-width
 .life-port .signal-switch{flex:none;min-width:42px;padding:7px 10px;text-align:center}
 
 .input-bus-row{display:flex;flex-direction:column;gap:5px;padding:8px;margin:5px 0;background:#1a3027;border:1px solid #ffffff18;border-radius:7px;font-size:12px}.input-bus-label{overflow-wrap:anywhere;text-align:left}.input-bus-bits{display:flex;flex-wrap:nowrap;gap:3px;overflow-x:auto;padding:2px 0}.input-bus-bits .signal-switch{flex:0 0 22px;min-width:22px;width:22px;padding:3px 0;font-size:15px;font-variant-numeric:tabular-nums}.input-bus-bits .signal-switch[aria-pressed=true]{background:#285040;color:#9be4b9}
+
+#conversion-simplify[aria-pressed="true"]{border-color:#91e6be70;color:#91e6be}#conversion-simplify[aria-pressed="false"]{color:#c4cad0}

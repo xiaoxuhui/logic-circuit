@@ -1,6 +1,12 @@
 (() => {
   'use strict';
   const C=window.LogicCore,$=id=>document.getElementById(id),svg=$('canvas'),simulate=C.createSimulator(),countComponents=C.createComponentCounter();
+  const conversionPreference='logic-workshop-conversion-simplify';
+  let conversionSimplify=true;try{conversionSimplify=localStorage.getItem(conversionPreference)!=='false';}catch{}
+  const getConversionOptions=()=>({simplify:conversionSimplify});
+  function showConversionPreference(){const button=$('conversion-simplify');button.textContent='自动化简：'+(conversionSimplify?'开':'关');button.setAttribute('aria-pressed',String(conversionSimplify));}
+  showConversionPreference();
+  $('conversion-simplify').onclick=()=>{conversionSimplify=!conversionSimplify;showConversionPreference();try{localStorage.setItem(conversionPreference,String(conversionSimplify));}catch{}toast(conversionSimplify?'进入其他模式时自动化简电路':'进入其他模式时保留冗余逻辑门');};
   const names={nand:'与非门',delay:'延迟线',input:'输入开关',output:'输出指示灯',hub:'集线器',splitter:'分线器'};
   const formatNames={unsigned:'无符号十进制',signed:'有符号十进制',hex:'十六进制'};
   const subtitles={nand:'NAND',delay:'ONE STEP DELAY',input:'SIGNAL INPUT',output:'SIGNAL OUTPUT',hub:'BUS PACK',splitter:'BUS UNPACK'};
@@ -665,7 +671,7 @@
         stopGollyExport();
         conwayFeedback('无法启动转换，请通过本地服务打开逻辑工坊。',true);
       };
-      worker.postMessage({source,format:requested});
+      worker.postMessage({source,format:requested,options:getConversionOptions()});
     }catch(error){stopGollyExport();conwayFeedback(error.message,true);}
   }
   $('conway-golly-export').onclick=()=>startGollyExport('rle');
@@ -777,5 +783,5 @@
   const oldRouting=snapshot();if(repairWirePaths()){past.push(oldRouting);save();}
   render();if(!restored)fit(true);if(recoveredBackup)checkpoint('恢复刷新备份后');
   let oldWidth=svg.clientWidth,oldHeight=svg.clientHeight;new ResizeObserver(()=>{const w=svg.clientWidth,h=svg.clientHeight;camera.x+=(w-oldWidth)/2;camera.y+=(h-oldHeight)/2;oldWidth=w;oldHeight=h;setCamera();}).observe(svg);
-  window.LogicApp={getObservationState:()=>C.clone({version:1,...(expanded?.instanceView?expanded.view.source:state)}),getState:()=>C.clone({...storedSnapshot(),camera:expanded?expanded.camera:camera}),getSimulation:()=>C.clone(sim),getPerformance:()=>({layerCache:{...layerCacheStats,entries:layerViews.size,bytes:layerCacheBytes,maxEntries:3,maxBytes:layerCacheLimit},expansion:expanded?.renderStats||window.LogicExpanded.getCacheStats(),simulation:{...simulate.stats},counts:{...countComponents.stats}}),getView:()=>({editingGate:gateEditor?.id||null,gateMode:gateEditor?(expanded?.libraryView?'view':'edit'):null,expanded:!!expanded,instanceView:!!expanded?.instanceView,depth:expanded?.instanceView?expanded.parents.length+1:0,debugNode:expanded?.debugNode||null,leafCount:expanded?.view.leaves.length||0,maxLayers:expanded?.maxLayers??null,pending:!!(expanded?.view.pending||expanded?.transitionPending),compact:!!expanded?.view.compact,camera:{...camera}})};
+  window.LogicApp={getConversionOptions,getObservationState:()=>C.clone({version:1,...(expanded?.instanceView?expanded.view.source:state)}),getState:()=>C.clone({...storedSnapshot(),camera:expanded?expanded.camera:camera}),getSimulation:()=>C.clone(sim),getPerformance:()=>({layerCache:{...layerCacheStats,entries:layerViews.size,bytes:layerCacheBytes,maxEntries:3,maxBytes:layerCacheLimit},expansion:expanded?.renderStats||window.LogicExpanded.getCacheStats(),simulation:{...simulate.stats},counts:{...countComponents.stats}}),getView:()=>({editingGate:gateEditor?.id||null,gateMode:gateEditor?(expanded?.libraryView?'view':'edit'):null,expanded:!!expanded,instanceView:!!expanded?.instanceView,depth:expanded?.instanceView?expanded.parents.length+1:0,debugNode:expanded?.debugNode||null,leafCount:expanded?.view.leaves.length||0,maxLayers:expanded?.maxLayers??null,pending:!!(expanded?.view.pending||expanded?.transitionPending),compact:!!expanded?.view.compact,camera:{...camera}})};
 })();

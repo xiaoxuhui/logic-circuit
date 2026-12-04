@@ -11,7 +11,7 @@
     root.LogicGollyExport = api;
     root.onmessage = ({ data }) => {
       try {
-        root.postMessage(api.exportToGolly(data.source, data.format));
+        root.postMessage(api.exportToGolly(data.source, data.format, data.options));
       } catch (error) {
         root.postMessage({ error: error.message });
       }
@@ -71,13 +71,14 @@
     return candidates.every(Boolean) ? candidates : [];
   }
 
-  function buildPattern(source, options = {}, signals = Exchange.circuitSignals(source)) {
+  function buildPattern(source, options = {}, signals = Exchange.circuitSignals(source, options)) {
     const updates = signals.outputs.filter(output => output.delayId);
     const close = options.loop && !hasTemporaryWires(source);
-    const feedbacks = close ? simpleFeedback(updates) : [];
+    const feedbacks = close && options.simplify !== false ? simpleFeedback(updates) : [];
     const timed = (!updates.length && options.loop) || (close && updates.length && !feedbacks.length);
     const pattern = timed
-      ? Timed.build(Exchange.circuitSignals(source, { preserveNands: true }))
+      ? Timed.build(options.simplify===false||updates.length
+        ? Exchange.circuitSignals(source,{preserveNands:true,simplify:options.simplify}) : signals)
       : layoutPattern(signals, { ...options, feedbacks, rleInputs: options.seedRegisters !== false });
     if (options.seedRegisters !== false) addPortWords(pattern);
     return pattern;
@@ -338,11 +339,12 @@
       body, ''].join('\n');
   }
 
-  function toLua(source, signals = Exchange.circuitSignals(source)) {
+  function toLua(source, signals, options = {}) {
+    signals=signals||Exchange.circuitSignals(source,options);
     if (!signals.outputs.some(output => output.delayId)) throw Error('当前电路没有延迟线，请使用 RLE 导出');
     const temporaryWires = hasTemporaryWires(source);
     const baseline = temporaryWires
-      ? buildPattern({ ...source, wireOverrides: {}, scopedWireOverrides: {} }, { seedRegisters: false })
+      ? buildPattern({ ...source, wireOverrides: {}, scopedWireOverrides: {} }, { ...options, seedRegisters: false })
       : layoutPattern(signals, { seedRegisters: false });
     const first = temporaryWires ? layoutPattern(signals, { seedRegisters: false }) : null;
     const registers = new Map(baseline.registers.map(({ id }, index) => [id, index + 1]));
@@ -422,10 +424,10 @@ end
 `;
   }
 
-  function exportToGolly(source, format = 'rle') {
-    const signals = Exchange.circuitSignals(source);
-    if (format === 'lua') return { text: toLua(source, signals), format };
-    const pattern = buildPattern(source, { loop: true }, signals);
+  function exportToGolly(source, format = 'rle', options = {}) {
+    const signals = Exchange.circuitSignals(source, options);
+    if (format === 'lua') return { text: toLua(source, signals, options), format };
+    const pattern = buildPattern(source, { ...options, loop: true }, signals);
     return { text: toRLE(pattern, source), format, outputs: pattern.outputs.length, generation: pattern.generation,
       feedback: pattern.feedback, period: pattern.period, registers: pattern.registers.length };
   }

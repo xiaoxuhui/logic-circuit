@@ -5,7 +5,7 @@
   if(typeof importScripts==='function'){
     let sim,timer=null;const delayChanged=()=>sim?.complete&&sim.delays.some(p=>p.value!==Number(sim.states[p.target]===1));const stop=()=>{clearInterval(timer);timer=null;};
     const send=(reset=false)=>{const changes=Int32Array.from(sim.changes.flat());sim.changes=[];root.postMessage({status:sim.status(),changes,reset,running:!!timer},[changes.buffer]);};
-    root.onmessage=e=>{try{const d=e.data;if(d.type==='build'){stop();const board=api.present(d.gate?api.buildGate(d.gate):api.build(d.state));sim=new api.Simulator(board);root.postMessage({board:{bones:board.bones.map(({x,y,angle,kind})=>({x,y,angle,kind})),modules:board.modules,annotations:board.annotations,bounds:board.bounds,gateCount:board.gateCount,gateTitle:board.gateTitle||'与非门',delayCount:board.delays.length,sourceName:d.name||'当前电路'}});send(true);}
+    root.onmessage=e=>{try{const d=e.data;if(d.type==='build'){stop();const board=api.present(d.gate?api.buildGate(d.gate):api.build(d.state,d.options));sim=new api.Simulator(board);root.postMessage({board:{bones:board.bones.map(({x,y,angle,kind})=>({x,y,angle,kind})),modules:board.modules,annotations:board.annotations,bounds:board.bounds,gateCount:board.gateCount,gateTitle:board.gateTitle||'与非门',delayCount:board.delays.length,sourceName:d.name||'当前电路'}});send(true);}
       else if(sim){if(d.type==='step'){stop();sim.step();send();}else if(d.type==='run'){stop();if(d.value&&(!sim.complete||delayChanged()))timer=setInterval(()=>{if(sim.complete){if(delayChanged()){sim.nextCycle();send(true);}else{stop();send();}return;}sim.step();if(sim.complete&&!delayChanged())stop();send();},Math.max(8,Math.min(1000,Number(d.ms)||80)));send();}else if(d.type==='reset'){stop();sim.reset();send(true);}else if(d.type==='input'){stop();sim.setInput(d.id,d.value);send(true);}else if(d.type==='next'){stop();sim.nextCycle();send(true);}else if(d.type==='delay'){stop();sim.setDelay(d.id,d.value);send(true);}else if(d.type==='extreme'){stop();const result=api.analyzeInputs(sim.board,sim.delays.map(p=>p.value)),maximum=d.kind==='max',patterns=maximum?result.maxInputs:result.minInputs,values=patterns[0];sim.inputs.forEach((p,i)=>p.value=values[i]);sim.reset();send(true);root.postMessage({extreme:{maximum,steps:maximum?result.maxSteps:result.minSteps,ties:patterns.length,patterns:patterns.slice(0,16).map(p=>p.join('')),names:sim.inputs.map(p=>p.label)}});}}}catch(error){stop();if(sim)send();root.postMessage({error:error.message});}};
   }
 })(typeof globalThis!=='undefined'?globalThis:this,function(C){
@@ -141,7 +141,7 @@
     // Supply leaves follow their data subcircuits; reserve room for actual crossover stages and delay coils.
     const physicalClock=!!options.physicalClock,slot=physicalClock?(sources.length<=2?Math.max(4000,2*(2500*sources.length+1800)):2*(2500*(sources.length-1)+1800)):0;
     for(const p of sources){const item={id:p.id,label:p.label,bit:p.bit,value:p.value,pins:[]};(p.type==='input'?inputs:delays).push(item);expressions.set(p,{type:p.type,item,w:80,h:physicalClock?slot:options.singleSources?2500*Math.max(1,sources.length-1)+600:100});}
-    const constantPins=[],zero={type:'zero',w:80,h:physicalClock?slot:100},one={type:'one',w:80,h:physicalClock?slot:100},not=a=>a.type==='zero'?one:a.type==='one'?zero:({type:'not',a,w:a.w+260,h:a.h+(physicalClock?slot:180)}),or=(a,b)=>a.type==='zero'?b:b.type==='zero'?a:a.type==='one'||b.type==='one'?one:({type:'or',a,b,w:Math.max(a.w,b.w)+220,h:a.h+b.h+100});
+    const constantPins=[],zero={type:'zero',w:80,h:physicalClock?slot:100},one={type:'one',w:80,h:physicalClock?slot:100},not=a=>options.simplify!==false&&a.type==='zero'?one:options.simplify!==false&&a.type==='one'?zero:({type:'not',a,w:a.w+260,h:a.h+(physicalClock?slot:180)}),or=(a,b)=>options.simplify!==false&&a.type==='zero'?b:options.simplify!==false&&b.type==='zero'?a:options.simplify!==false&&(a.type==='one'||b.type==='one')?one:({type:'or',a,b,w:Math.max(a.w,b.w)+220,h:a.h+b.h+100});
     const net=t=>{if(nets.has(t))return nets.get(t);const list=(graph.drivers.get(t)||[]).map(p=>expressions.get(p));if(list.some(p=>!p))throw Error('骨牌拓扑尚未就绪');const e=list.reduce((a,b)=>a?or(a,b):b,null)||zero;nets.set(t,e);return e;};
     for(const p of graph.order){const a=net(p.inputs[0]),b=net(p.inputs[1]);let e;if(a===b)e=not(a);else e=or(not(a),not(b));e={...e,nand:true};expressions.set(p,e);}
     const bone=(x,y,kind='wire',angle=0)=>{const id=bones.length;bones.push({x,y,kind,angle,next:[]});bounds.maxX=Math.max(bounds.maxX,x+55);bounds.maxY=Math.max(bounds.maxY,y+55);return id;};
@@ -150,6 +150,7 @@
     function place(e,x,y){const start=bones.length,mStart=modules.length,r=placeRaw(e,x,y);instances.push({expression:e,start,end:bones.length,pin:r.pin,mStart,mEnd:modules.length});return r;}
     function placeRaw(e,x,y){
       if(e.nand)placedGateCount++;
+      if(e.type==='zero'){const pin=bone(x+50,y+e.h/2,'wire');return {pin,ready:1};}
       if(e.type==='one'){const pin=bone(x+50,y+e.h/2,'clock');constantPins.push(pin);return {pin,ready:1};}
       if(e.type==='input'||e.type==='delay'){const pin=bone(x+50,y+e.h/2,e.type);if(e.item)e.item.pins.push(pin);modules.push({x:x+25,y:y+e.h/2,label:e.item?.label||'0',type:e.type});return {pin,ready:1};}
       if(e.type==='not'){
@@ -174,12 +175,12 @@
     if(physicalClock){const pins=[...constantPins,...clocks.map(c=>c.supplyPin)];board.starts=pins.length?[{id:'constant-one',label:'默认 1',value:1,pins}]:[];board.clockTargets=clocks.map(c=>({...c}));board.clockPadding=options.clockPadding||[];board.clocks=[];board.physicalClock=true;}
     board.originalBoneCount=bones.length;if(options.singleSources||physicalClock)distributeSources(board);else shareBranches(board,instances);contacts(board.bones);return board;
   }
-  function buildShared(source){
-    const initial=buildTree(source);
-    if(!initial.clocks.length&&!initial.starts.length)return [...initial.inputs,...initial.delays].some(p=>p.pins.length>1)?buildTree(source,{singleSources:true}):initial;
+  function buildShared(source,options={}){
+    const initial=buildTree(source,options);
+    if(!initial.clocks.length&&!initial.starts.length)return [...initial.inputs,...initial.delays].some(p=>p.pins.length>1)?buildTree(source,{...options,singleSources:true}):initial;
     // The graph supplies conservative arrival bounds only. Extra time is implemented as more physical dominoes.
     let clockPadding=[];
-    for(let attempt=0;attempt<=C.MAX_DEPTH;attempt++){const board=buildTree(source,{singleSources:true,physicalClock:true,clockPadding});if(board.requiredClockPadding.every(p=>p===0))return board;clockPadding=board.requiredClockPadding.map((p,i)=>(clockPadding[i]||0)+p);}
+    for(let attempt=0;attempt<=C.MAX_DEPTH;attempt++){const board=buildTree(source,{...options,singleSources:true,physicalClock:true,clockPadding});if(board.requiredClockPadding.every(p=>p===0))return board;clockPadding=board.requiredClockPadding.map((p,i)=>(clockPadding[i]||0)+p);}
     throw Error('供时线路还未完成物理时序对齐');
   }
   function distributeSources(board){
@@ -237,9 +238,10 @@
     if(board.physicalClock)board.requiredClockPadding=board.clockTargets.map(c=>Math.max(0,Math.ceil(ready[c.supplyPin]-(arrivals.get(c.supplyPin)||0))));
     for(const p of bones){board.bounds.minX=Math.min(board.bounds.minX,p.x-55);board.bounds.minY=Math.min(board.bounds.minY,p.y-55);board.bounds.maxX=Math.max(board.bounds.maxX,p.x+55);board.bounds.maxY=Math.max(board.bounds.maxY,p.y+55);}
   }
-  function build(source){
+  function build(source,options={}){
+    if(options.simplify===false)return buildShared(source,options);
     const inNodes=(source.nodes||[]).filter(n=>n.type==='input'),outNodes=(source.nodes||[]).filter(n=>n.type==='output');
-    if(inNodes.reduce((a,n)=>a+(n.bits||1),0)!==3||outNodes.reduce((a,n)=>a+(n.bits||1),0)!==2)return buildShared(source);
+    if(inNodes.reduce((a,n)=>a+(n.bits||1),0)!==3||outNodes.reduce((a,n)=>a+(n.bits||1),0)!==2)return buildShared(source,options);
     source=C.validate(source);const ins=inNodes.flatMap(n=>Array.from({length:n.bits||1},(_,bit)=>({n,bit}))),outs=outNodes.flatMap(n=>Array.from({length:n.bits||1},(_,bit)=>({n,bit})));let sumIndex=-1;
     const standard=demo(),signature=s=>JSON.stringify([s.nodes.map(n=>[n.id,n.type,n.bits||1,n.def||null]),s.wires.map(w=>[w.a,w.b])]);
     if(!Object.keys(source.wireOverrides||{}).length&&!Object.keys(source.scopedWireOverrides||{}).length&&signature(source)===signature(standard))sumIndex=0;

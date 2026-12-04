@@ -157,7 +157,7 @@
       worker=bridge;
       bridge.onmessage=event=>{if(worker===bridge)receive(event);};
       bridge.onerror=()=>{if(worker===bridge){busy=false;setRunning(false);message('无法启动模拟，请通过本地服务打开逻辑工坊。',true);}};
-      send('init',{source:window.LogicApp.getObservationState()});
+      send('init',{source:window.LogicApp.getObservationState(),options:window.LogicApp.getConversionOptions()});
     }catch(error){message(error.message,true);}
   };
   $('life-close').onclick=()=>dialog.close();

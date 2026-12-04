@@ -3,7 +3,7 @@ importScripts('./golly-export.js','./conway-life.js');
 
 const glider = [[11,10],[11,12],[12,12],[12,11],[10,12]];
 const ship = [[0,0],[3,0],[4,1],[0,2],[4,2],[1,3],[2,3],[3,3],[4,3]];
-let world, source, inputs, outputs, period, settleAt, settleDuration, feedback, openLoop, reading, probeShape;
+let conversionOptions={},world, source, inputs, outputs, period, settleAt, settleDuration, feedback, openLoop, reading, probeShape;
 
 function switchCells(rle) {
   const points = [];
@@ -19,7 +19,7 @@ function switchCells(rle) {
 
 function load() {
   world = null;
-  const pattern = LogicGollyExport.buildPattern(source,{loop:true});
+  const pattern = LogicGollyExport.buildPattern(source,{...conversionOptions,loop:true});
   world = new LogicConwayLife.World(pattern.cells);
   inputs = pattern.inputs.map(({id,group,bit,label,value,x,y,switchRLE,routed}) => ({id,group,bit,label,value,x,y,routed,editable:!!switchRLE||routed===false,cells:switchRLE ? switchCells(switchRLE) : []}));
   outputs = pattern.outputs.filter(output => !output.delayId);
@@ -63,7 +63,7 @@ function toggle(index) {
 self.onmessage = ({data}) => {
   try {
     switch(data.type) {
-      case 'init': source=data.source;load();report(true);break;
+      case 'init': source=data.source;conversionOptions=data.options||{};load();report(true);break;
       case 'reset': load();report(true);break;
       case 'toggle': report(false,toggle(data.index));break;
       case 'step': {

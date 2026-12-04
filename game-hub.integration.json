@@ -43,6 +43,7 @@
   "storageContract": "logic-circuit-dynamic-v1",
   "storageKeys": [
     "logic-workshop-v1",
+    "logic-workshop-conversion-simplify",
     "logic-workshop-refresh-backups-v1",
     "logic-workshop-wireworld-v1",
     "logic-workshop-wireworld-backup-v1"

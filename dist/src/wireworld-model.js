@@ -75,8 +75,8 @@
         if(values[p.source]!==value){values[p.source]=value;p.changedAt=world.generation;}
       }
     }
-    const snapshot=()=>({...world.snapshot(),...(compiled?{layoutVersion:compiler.LAYOUT_VERSION||1,circuit:compiled.source,inputValues:{...values},pendingInputs:Object.fromEntries(queuedInputs),cycle}: {})});
-    const status=()=>({...world.status(),running:!!timer||fast,conversion:!!compiled,physicalFeedback:!!compiled?.feedbacks?.length,cycle,settled:periodic&&registers.length>0&&registers.every(p=>p.value!==null&&p.value===values[p.source]),outputs,registers,inputs:compiled?compiled.inputs.map(({id,group,label,bit,type})=>({id,group,label,bit,type,value:queuedInputs.get(id)??values[id],appliedValue:values[id],pending:queuedInputs.has(id)})):[],logicalGates:compiled?.logicalGates||0,readyAt:sampleAfter,period:compiled?.period||1});
+    const snapshot=()=>({...world.snapshot(),...(compiled?{layoutVersion:compiler.LAYOUT_VERSION||1,circuit:compiled.source,options:compiled.options||{simplify:true},inputValues:{...values},pendingInputs:Object.fromEntries(queuedInputs),cycle}: {})});
+    const status=()=>({...world.status(),running:!!timer||fast,conversion:!!compiled,conversionOptions:compiled?.options||{simplify:true},physicalFeedback:!!compiled?.feedbacks?.length,cycle,settled:periodic&&registers.length>0&&registers.every(p=>p.value!==null&&p.value===values[p.source]),outputs,registers,inputs:compiled?compiled.inputs.map(({id,group,label,bit,type})=>({id,group,label,bit,type,value:queuedInputs.get(id)??values[id],appliedValue:values[id],pending:queuedInputs.has(id)})):[],logicalGates:compiled?.logicalGates||0,readyAt:sampleAfter,period:compiled?.period||1});
     const emit=(changes=[],replace=false)=>{if(replace)pending.clear();else for(const p of changes)pending.set(key(p[0],p[1]),p);send({changes:[...pending.values()],status:status(),...(replace?{pattern:snapshot()}: {})});pending.clear();};
     function install(board,nextValues,pattern){
       const normalized={};for(const p of board.inputs){const value=p.type==='constant'?1:nextValues?.[p.id]??p.value;if(value!==0&&value!==1)throw Error('电路输入必须为0或1');normalized[p.id]=value;}
@@ -115,9 +115,9 @@
       };emit();setTimeout(chunk,0);
     }
     return {destroy:stop,handle(d){try{
-      if(d.type==='convert'){if(!compiler)throw Error('电路转换器未载入');install(compiler.build(d.state),d.values);cycle=1;emit([],true);}
+      if(d.type==='convert'){if(!compiler)throw Error('电路转换器未载入');install(compiler.build(d.state,d.options),d.values);cycle=1;emit([],true);}
       else if(d.type==='load'){
-        if(d.pattern?.circuit){if(!compiler)throw Error('电路转换器未载入');const board=compiler.build(d.pattern.circuit),migrated=d.pattern.layoutVersion!==(compiler.LAYOUT_VERSION||1);install(board,d.pattern.inputValues,migrated?undefined:d.pattern);for(const [id,value] of Object.entries(d.pattern.pendingInputs||{}))if(board.inputs.some(p=>p.id===id&&p.type==='input')&&[0,1].includes(value))queuedInputs.set(id,value);cycle=Number.isSafeInteger(d.pattern.cycle)?Math.max(1,d.pattern.cycle):1;if(migrated)send({previousPattern:d.pattern});}
+        if(d.pattern?.circuit){if(!compiler)throw Error('电路转换器未载入');const board=compiler.build(d.pattern.circuit,d.pattern.options),migrated=d.pattern.layoutVersion!==(compiler.LAYOUT_VERSION||1);install(board,d.pattern.inputValues,migrated?undefined:d.pattern);for(const [id,value] of Object.entries(d.pattern.pendingInputs||{}))if(board.inputs.some(p=>p.id===id&&p.type==='input')&&[0,1].includes(value))queuedInputs.set(id,value);cycle=Number.isSafeInteger(d.pattern.cycle)?Math.max(1,d.pattern.cycle):1;if(migrated)send({previousPattern:d.pattern});}
         else{const next=new World(d.pattern);stop();queuedInputs.clear();compiled=null;values={};outputs=[];registers=[];world=next;baseline=world.snapshot();baselineDirty=false;cycle=1;}emit([],true);
       }
       else if(d.type==='input'){

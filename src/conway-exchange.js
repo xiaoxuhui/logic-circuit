@@ -40,7 +40,8 @@
     return precedence < parentPrecedence ? `(${text})` : text;
   }
 
-  function circuitSignals(source, { preserveNands = false } = {}) {
+  function circuitSignals(source, { preserveNands = false, simplify = true } = {}) {
+    const combine=simplify?join:(op,a,b)=>({op,args:[a,b],size:a.size+b.size+1});
     let graph;
     try {
       graph = Domino.flatten(source,{preservePortDirection:true});
@@ -66,7 +67,7 @@
     function net(id) {
       if (!nets.has(id)) {
         const drivers = (graph.drivers.get(id) || []).map(p => expressions.get(p));
-        nets.set(id, drivers.reduce((a, b) => join('OR', a, b), zero));
+        nets.set(id, drivers.length?drivers.reduce((a,b)=>combine('OR',a,b)):zero);
       }
       return nets.get(id);
     }
@@ -76,7 +77,7 @@
         continue;
       }
       const a = net(p.inputs[0]), b = net(p.inputs[1]);
-      if (preserveNands) {
+      if (preserveNands || !simplify) {
         const and = { op: 'AND', args: [a, b], size: a.size + b.size + 1 };
         expressions.set(p, { op: 'NOT', args: [and], size: and.size + 1, gateId: p.id, label: p.label });
       } else expressions.set(p, negate(join('AND', a, b)));

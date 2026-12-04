@@ -41,7 +41,7 @@
       if(data.type==='step'){leaveDirect();resetClock();sim?.step().forEach(b=>sim.changes.add(b));send(true);return;}
       if(data.type==='running'){advanceClock();leaveDirect();running=!!data.value;resetClock();send(true);return;}
       cancelDirect();directRunning=false;
-      current=api.build(data.state,(progress,message)=>root.postMessage({progress,message}),{basis:data.basis});sim=current.simulation;running=false;resetClock();sim.drain();const {world,simulation,...model}=current;root.postMessage({model},[...model.batches.map(b=>b.data.buffer),model.flowHeads.buffer,model.flowHeadPriority.buffer]);
+      current=api.build(data.state,(progress,message)=>root.postMessage({progress,message}),{basis:data.basis,simplify:data.simplify});sim=current.simulation;running=false;resetClock();sim.drain();const {world,simulation,...model}=current;root.postMessage({model},[...model.batches.map(b=>b.data.buffer),model.flowHeads.buffer,model.flowHeadPriority.buffer]);
     }catch(error){root.postMessage({error:error.message||'转换失败'});}};
     setInterval(advanceClock,api.GAME_TICK_MS);
   }
@@ -148,10 +148,10 @@
     for(let i=0;i<queue.length;i++){const p=queue[i];if(needed.has(p))continue;needed.add(p);for(const token of p.inputs){if(seenNets.has(token))continue;seenNets.add(token);for(const driver of producers.get(token)||[])queue.push(driver);}}
     const retained=primitives.filter(p=>needed.has(p)),retainedRecords=new Set(retained.map(p=>p.record)),sourceNands=primitives.filter(p=>p.node.type==='nand').length;
     const barriers=new Set([...barrierPorts].map(find));for(const [token,list] of producers)if(list.length>1)barriers.add(token);
-    return simplify({state,records:records.filter(r=>retainedRecords.has(r)),primitives:retained,forced:forced.filter(p=>seenNets.has(p.token)),sourceNands,groups,barriers,orInputs:new Map(orBoundaries.map(b=>[find(b.output),b.inputs.map(find)]))});
+    return simplify({state,records:records.filter(r=>retainedRecords.has(r)),primitives:retained,forced:forced.filter(p=>seenNets.has(p.token)),sourceNands,groups,barriers,orInputs:new Map(orBoundaries.map(b=>[find(b.output),b.inputs.map(find)]))},options.simplify!==false);
   }
   // Simplify only the conversion copy. Registers and combinational feedback stay physical.
-  function simplify(graph){
+  function simplify(graph,enabled=true){
     const all=graph.primitives,nands=all.filter(p=>p.node.type==='nand'),active=new Set(nands),drivers=new Map(),originalUses=new Map(),aliases=new Map(),forced=new Set(graph.forced.map(p=>p.token));
     for(const p of all){if(p.output){if(!drivers.has(p.output))drivers.set(p.output,[]);drivers.get(p.output).push(p);}for(const token of p.inputs)originalUses.set(token,(originalUses.get(token)||0)+1);}
     const resolve=token=>{let root=token;while(aliases.has(root))root=aliases.get(root);while(aliases.has(token)){const next=aliases.get(token);aliases.set(token,root);token=next;}return root;};
@@ -161,7 +161,7 @@
       // A proven A OR A boundary is an identity, never infer this from current bit values.
       const boundary=graph.orInputs.get(p.output);if(boundary&&drivers.get(p.output).length===1&&!forced.has(p.output)&&resolve(boundary[0])===resolve(boundary[1]))graph.barriers.delete(p.output);
       // Identical drivers may still deduplicate; never alias across the junction.
-      if(!forced.has(p.output)&&(!graph.barriers.has(p.output)||drivers.get(p.output).length>1)){
+      if(enabled&&!forced.has(p.output)&&(!graph.barriers.has(p.output)||drivers.get(p.output).length>1)){
         if(drivers.get(p.output).length===1){let replacement;if(inputs[0]===inputs[1]&&inverses.has(inputs[0]))replacement=resolve(inverses.get(inputs[0]));else if(expressions.has(signature))replacement=resolve(expressions.get(signature));
           if(replacement!==undefined&&replacement!==p.output){aliases.set(p.output,replacement);active.delete(p);}else{expressions.set(signature,p.output);if(inputs[0]===inputs[1])inverses.set(p.output,inputs[0]);}
         }else{if(!merged.has(p.output))merged.set(p.output,new Set());const seen=merged.get(p.output);if(seen.has(signature))active.delete(p);else seen.add(signature);}
@@ -176,7 +176,7 @@
     // A NAND input torch inverts again: bypass a preceding NOT on that branch.
     const actualDrivers=new Map();for(const p of kept)if(p.output&&(p.node.type!=='nand'||active.has(p))){if(!actualDrivers.has(p.output))actualDrivers.set(p.output,[]);actualDrivers.get(p.output).push(p);}
     const acyclic=new Set(ready);let cancelledPairs=0;
-    for(const p of ready)if(active.has(p)&&!forced.has(p.output)&&p.inputs[0]!==p.inputs[1])for(let i=0;i<2;i++){
+    for(const p of ready)if(enabled&&active.has(p)&&!forced.has(p.output)&&p.inputs[0]!==p.inputs[1])for(let i=0;i<2;i++){
       const list=actualDrivers.get(p.inputs[i]),q=list?.length===1?list[0]:null;
       if(!q||!acyclic.has(q)||!active.has(q)||q.inputs[0]!==q.inputs[1]||q.forwardInputs?.some(Boolean)||forced.has(q.output)||graph.barriers.has(q.output))continue;
       (p.forwardInputs||(p.forwardInputs=[false,false]))[i]=true;p.inputs[i]=q.inputs[0];p.inputBits[i]=q.inputBits[0];cancelledPairs++;
@@ -224,7 +224,7 @@
   }
   function physicalGate(p){const type=p.node.type;if(type==='not')return {type:'not',label:'非门 NOT'};if(type==='or')return {type:'or',label:'或门 OR'};if(type!=='nand')return null;const [a,b]=p.forwardInputs||[false,false],tied=p.inputs[0]===p.inputs[1];if(tied){if(!!a!==!!b)return {type:'constant',label:'恒高电平 1'};return a?{type:'buffer',label:'缓冲门 BUF'}:{type:'not',label:'非门 NOT'};}if(a&&b)return {type:'or',label:'或门 OR'};if(a||b)return {type:'mixed',label:a?'混合反相 A∨¬B':'混合反相 ¬A∨B'};return {type:'nand',label:'与非门 NAND'};}
   function build(source,progress=()=>{},options={}){
-    progress(5,'正在逐位展开端口连接…');const basis=options.basis==='or-not'?'or-not':'nand',graph=basis==='or-not'?orNotGraph(compile(source,{hierarchy:true})):compile(source,{hierarchy:true}),world=new R.World(),terminals=new Map(),warnings=[],unrouted=[],reserved=new Map(),levers=[],lamps=[];
+    progress(5,'正在逐位展开端口连接…');const basis=options.basis==='or-not'?'or-not':'nand',graph=basis==='or-not'?orNotGraph(compile(source,{hierarchy:true,simplify:options.simplify})):compile(source,{hierarchy:true,simplify:options.simplify}),world=new R.World(),terminals=new Map(),warnings=[],unrouted=[],reserved=new Map(),levers=[],lamps=[];
     for(const p of graph.primitives){const gate=physicalGate(p);if(gate){p.record.physicalType=gate.type;p.record.physicalLabel=gate.label;}}
     const forced=new Map(graph.forced.map(p=>[p.token,p])),netSignal=new Map();let serial=0,currentOwner=null,maxReservedZ=0;
     function put(kind,x,y,z,extra={}){return world.put({kind,x,y,z,owner:currentOwner,...extra});}
