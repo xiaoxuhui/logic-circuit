@@ -82,3 +82,7 @@ dialog.minecraft-mode{position:fixed;inset:0;width:100vw;height:100dvh;max-width
 .input-bus-row{display:flex;flex-direction:column;gap:5px;padding:8px;margin:5px 0;background:#1a3027;border:1px solid #ffffff18;border-radius:7px;font-size:12px}.input-bus-label{overflow-wrap:anywhere;text-align:left}.input-bus-bits{display:flex;flex-wrap:nowrap;gap:3px;overflow-x:auto;padding:2px 0}.input-bus-bits .signal-switch{flex:0 0 22px;min-width:22px;width:22px;padding:3px 0;font-size:15px;font-variant-numeric:tabular-nums}.input-bus-bits .signal-switch[aria-pressed=true]{background:#285040;color:#9be4b9}
 
 #conversion-simplify[aria-pressed="true"]{border-color:#91e6be70;color:#91e6be}#conversion-simplify[aria-pressed="false"]{color:#c4cad0}
+
+.marble-dialog .domino-board{background:#0c1521}.marble-dialog .domino-header{background:#1c2736}.marble-dialog .domino-sidebar{background:#142131}.marble-dialog .domino-toolbar{background:#162334f2}.marble-dialog .domino-output b small{font-size:12px;color:#a8bfd1}
+
+.marble-output.bus{display:block}.marble-output.bus b{display:block;font:15px monospace;overflow-wrap:anywhere;margin-top:6px}.marble-output.bus b small{display:block;margin-top:4px}.marble-dialog .input-bus-row small{color:#a8bfd1;overflow-wrap:anywhere}
