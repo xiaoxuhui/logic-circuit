@@ -32,6 +32,8 @@
     "src/domino-view.js",
     "src/billiard-physics.js",
     "src/billiard-bus.js",
+    "src/billiard-golly.js",
+    "src/billiard-golly-worker.js",
     "src/marble-model.js",
     "src/marble-worker.js",
     "src/marble-view.js",
