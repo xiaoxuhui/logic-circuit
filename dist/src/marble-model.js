@@ -121,9 +121,10 @@
     changed(){return this.complete&&this.delays.some(p=>p.value!==B.at(this.root,p.lane).value);}
     status(view={start:0,count:40}){
       const s=this.board.stages[this.stage],elapsed=s?this.tick-s.x:0,active=s?.type==='interaction'?{type:'interaction',lane:0,time:elapsed}:s?.type==='move'?{type:'swap',lane:s.from-this.moved-1,time:elapsed-this.moved*18}:null;
-      const count=Math.min(200,Math.max(1,view.count)),start=Math.max(0,view.start),particles=[];
+      const start=Math.max(0,Math.floor(view.start)),count=Math.min(this.board.tracks-start,Math.max(1,Math.ceil(view.count))),particles=[],pixelSpan=Math.max(1,count/(view.resolution||count));
       const phase=this.tick%2,dy=phase<=1?phase:2-phase;
-      for(const p of B.range(this.root,start,count))if(p.value&&(!active||p.lane<active.lane||p.lane>=active.lane+(active.type==='swap'?2:4)))particles.push({id:B.prefix(this.root,p.lane),x:this.tick,y:p.lane*16+(this.complete?0:dy),vx:1,vy:this.complete?-1:phase<1?1:-1});
+      const add=(a,b)=>{for(const p of B.occupied(this.root,a,b-a,pixelSpan))particles.push({id:B.prefix(this.root,Math.floor(p.lane)),count:p.count,x:this.tick,y:p.lane*16+(this.complete?0:dy),vx:1,vy:this.complete?-1:phase<1?1:-1});};
+      if(active){const end=start+count,size=active.type==='swap'?2:4;add(start,Math.min(end,active.lane));add(Math.max(start,active.lane+size),end);}else add(start,start+count);
       let extraCollisions=0,extraReflections=0;
       if(active){const cell=P.cell(active.type,this.mask(active.lane,active.type==='swap'?2:4)),native=P.sample(cell,active.time),first=B.prefix(this.root,active.lane);native.balls.sort((a,b)=>a.y-b.y).forEach((p,i)=>{const y=p.y+active.lane*16;if(y>=(start-1)*16&&y<=(start+count)*16)particles.push({...p,id:first+i,x:this.tick,y});});extraCollisions=native.ballCollisions;extraReflections=native.reflections+(B.sum(this.root)-native.balls.length)*Math.min(cell.width,Math.floor(active.time+1e-8)+1);}
       else if(s)extraReflections=B.sum(this.root)*Math.min(s.width,Math.floor(elapsed+1e-8)+1);

@@ -11,6 +11,12 @@ process.env.PORT='0';const server=require('../scripts/serve.cjs');
     async function finish(){const previous=await page.evaluate(()=>{const s=LogicMarbleView.getStatus();return {cycle:s.cycle,next:s.complete&&s.delays.length>0};});await page.locator('#marble-settle').click();await page.waitForFunction(previous=>{const s=LogicMarbleView.getStatus();return s.complete&&(!previous.next||s.cycle>previous.cycle);},previous);}
     await load(P.load('adder'));const original=await page.evaluate(()=>LogicApp.getState());await open();
     assert.equal(await page.locator('#marble-inputs [data-input]').count(),3);
+    const converted=await page.evaluate(()=>JSON.stringify(LogicMarbleView.getBoard()));
+    await page.locator('#marble-fit').click();await page.waitForFunction(()=>LogicMarbleView.getStatus().camera.scale<.7&&LogicMarbleView.getStatus().rendering.visibleNodes>0);
+    assert.equal(await page.evaluate(()=>JSON.stringify(LogicMarbleView.getBoard())),converted);
+    const overview=await page.evaluate(()=>{const c=document.getElementById('marble-canvas'),pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let structure=0,placeholder=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]>100&&pixels[i+1]>110&&pixels[i+2]>120)structure++;if(pixels[i]===35&&pixels[i+1]===51&&pixels[i+2]===65)placeholder++;}return {structure,placeholder};});
+    assert.ok(overview.structure>100);assert.equal(overview.placeholder,0);fs.mkdirSync(path.resolve('tests/artifacts'),{recursive:true});await page.screenshot({path:path.resolve('tests/artifacts/billiard-overview.png')});
+    await page.locator('#marble-follow').click();
     for(let row=0;row<8;row++){
       for(let bit=0;bit<3;bit++)if((await page.evaluate(()=>LogicMarbleView.getStatus().inputs))[bit].value!==(row>>bit&1)){
         await page.locator('#marble-inputs [data-input]').nth(bit).click();await page.waitForFunction(({bit,value})=>LogicMarbleView.getStatus().inputs[bit].value===value,{bit,value:row>>bit&1});

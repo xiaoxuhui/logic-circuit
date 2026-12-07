@@ -37,3 +37,9 @@ test('conversion simplification is optional; no supply mechanism exists during a
 test('large shared circuits convert without expanding expression trees exponentially',()=>{
   const source=require('./large-expansion-fixture.cjs')(),before=C.countComponents(source),board=M.build(source,{simplify:false});assert.equal(board.counts.nand,before.nand);assert.equal(before.nand,30000);assert.ok(board.stages.length<before.nand*20);const sim=new M.Simulator(board);sim.finish();assert.ok(sim.complete);
 });
+test('zoomed-out views include balls beyond rail 200 and preserve totals when pixels coincide',()=>{
+  const tracks=4096,board={initial:Array.from({length:tracks},(_,id)=>({id,value:1})),inputs:[],outputs:[],delays:[],tracks,endAt:2,stages:[{type:'hold',x:0,width:2}]},sim=new M.Simulator(board);
+  const full=sim.status({start:0,count:tracks});assert.equal(full.particles.length,tracks);assert.equal(full.particles.at(-1).y,(tracks-1)*16);
+  const overview=sim.status({start:0,count:tracks,resolution:100});assert.equal(overview.particles.reduce((n,p)=>n+(p.count||1),0),tracks);assert.ok(overview.particles.length<1000);assert.ok(overview.particles.some(p=>p.y>200*16));
+  assert.equal(sim.tick,0);assert.equal(sim.ballCount,tracks);
+});

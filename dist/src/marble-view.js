@@ -2,7 +2,7 @@
   'use strict';
   const $=id=>document.getElementById(id),dialog=$('marble-dialog'),canvas=$('marble-canvas'),ctx=canvas.getContext('2d'),url=new URL('./marble-worker.js',document.currentScript.src),M=window.LogicMarble,P=window.LogicBilliardPhysics,C=window.LogicCore;
   let active=false,worker=null,fallback=null,board=null,status=null,frame=0,dirty=true,drag=null,signature='',viewKey='',follow=true,camera={x:0,y:0,scale:7};
-  const metrics={frameMs:0,visibleNodes:0};
+  const metrics={frameMs:0,visibleNodes:0,visibleTracks:0,structure:'geometry'};
   function message(text,error=false){$('marble-message').textContent=text;$('marble-message').classList.toggle('error',error);}
   function send(type,extra={}){const data={type,...extra};if(worker)worker.postMessage(data);else fallback?.handle(data);}
   function resize(){const rect=canvas.getBoundingClientRect(),ratio=Math.min(1.5,devicePixelRatio||1);canvas.width=Math.max(1,Math.round(rect.width*ratio));canvas.height=Math.max(1,Math.round(rect.height*ratio));dirty=true;}
@@ -10,8 +10,33 @@
   function fit(){if(!board)return;setFollow(false);const r=canvas.getBoundingClientRect(),b=board.bounds,scale=Math.min(9,(r.width-70)/(b.maxX-b.minX),(r.height-130)/(b.maxY-b.minY));camera={scale,x:r.width/2-(b.maxX+b.minX)/2*scale,y:(r.height-70)/2-(b.maxY+b.minY)/2*scale};dirty=true;}
   function label(text,x,y,color='#acbdca'){ctx.fillStyle=color;ctx.font=(12/camera.scale)+'px sans-serif';ctx.textAlign='left';ctx.fillText(text,x,y);}
   function trajectory(cell){
-    ctx.strokeStyle='#69829b55';ctx.lineWidth=.7/camera.scale;
+    ctx.strokeStyle=camera.scale>1?'#69829b55':'#99bcd8bb';ctx.lineWidth=.8/camera.scale;
     for(const mask of cell.type==='swap'?[1,2,3]:[2,4,6]){const template=P.cell(cell.type,mask),last=P.sample(template,template.width);for(const ball of template.trace[0].balls){ctx.beginPath();ctx.moveTo(cell.x,cell.lane*16+ball.y);for(const state of template.trace.slice(1)){const p=state.balls.find(p=>p.id===ball.id);ctx.lineTo(cell.x+p.x,cell.lane*16+p.y);}const p=last.balls.find(p=>p.id===ball.id);ctx.lineTo(cell.x+p.x,cell.lane*16+p.y);ctx.stroke();}}
+  }
+  function overview(minX,maxX,start,end){
+    const s=camera.scale,seen=new Set();metrics.visibleNodes=0;
+    // Holding mirrors become continuous strokes only when their spacing is subpixel.
+    ctx.strokeStyle='#c8dde64d';ctx.lineWidth=.7/s;ctx.beginPath();
+    const rowStep=Math.max(1,Math.floor(1/(16*s)));
+    for(let lane=start;lane<end;lane+=rowStep)for(const offset of [-1,2]){ctx.moveTo(Math.max(0,minX),lane*16+offset);ctx.lineTo(Math.min(board.endAt,maxX),lane*16+offset);}ctx.stroke();
+    let lo=0,hi=board.stages.length;while(lo<hi){const mid=(lo+hi)>>1,t=board.stages[mid];if(t.x+t.width<minX)lo=mid+1;else hi=mid;}
+    for(let i=lo;i<board.stages.length;i++){
+      const t=board.stages[i];if(t.x>maxX)break;
+      if(t.type==='hold')continue;
+      if(t.type==='move'&&18*s<1){
+        // Adjacent crossover cells form a diagonal. Draw that complete route at
+        // overview scale instead of enumerating billions of subpixel mirrors.
+        const a=Math.max(0,Math.floor((minX-t.x)/18),t.from-end),b=Math.min(t.from-t.to,Math.ceil((maxX-t.x)/18),t.from-start+1);if(a>=b)continue;
+        const key=[t.x+a*18,(t.from-a)*16,t.x+b*18,(t.from-b)*16].map(v=>Math.floor(v*s)).join(':');if(seen.has(key))continue;seen.add(key);
+        ctx.strokeStyle='#99bcd8bb';ctx.lineWidth=1/s;ctx.beginPath();ctx.moveTo(t.x+a*18,(t.from-a)*16);ctx.lineTo(t.x+b*18,(t.from-b)*16);ctx.stroke();metrics.visibleNodes+=b-a;continue;
+      }
+      const width=t.type==='move'?18:40,k0=t.type==='move'?Math.max(0,Math.floor((minX-t.x)/width),t.from-end):0,k1=t.type==='move'?Math.min(t.from-t.to,Math.ceil((maxX-t.x)/width),t.from-start+1):1;
+      for(let k=k0;k<k1;k++){
+        const cell={x:t.x+k*width,lane:t.type==='move'?t.from-k-1:0,type:t.type==='move'?'swap':'interaction'};if(cell.lane>=end||cell.lane+(cell.type==='swap'?2:4)<=start)continue;
+        const key=Math.floor(cell.x*s)+':'+Math.floor(cell.lane*16*s)+':'+cell.type;if(seen.has(key))continue;seen.add(key);trajectory(cell);metrics.visibleNodes++;
+        ctx.strokeStyle='#c8dde6';ctx.lineWidth=1/s;ctx.lineCap='round';ctx.beginPath();for(const p of P.geometry(cell.type).walls){ctx.moveTo(cell.x+p.x-.35,cell.lane*16+p.y);ctx.lineTo(cell.x+p.x+.35,cell.lane*16+p.y);}ctx.stroke();
+      }
+    }
   }
   function draw(){
     frame=0;if(!active)return;
@@ -19,18 +44,18 @@
       if(board&&status&&follow){camera.x=r.width*.32-status.tick*s;const lane=status.complete?0:status.active?.lane||0;camera.y=r.height*.3-lane*16*s;}
       ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#0b1520';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.setTransform(ratio*s,0,0,ratio*s,ratio*camera.x,ratio*camera.y);
       if(board){
-        const minX=-camera.x/s,maxX=(r.width-camera.x)/s,minY=-camera.y/s,start=Math.max(0,Math.floor(minY/16)-1),count=Math.min(200,Math.ceil(r.height/s/16)+3),end=Math.min(board.tracks,start+count);
+        const minX=-camera.x/s,maxX=(r.width-camera.x)/s,minY=-camera.y/s,start=Math.max(0,Math.floor(minY/16)-1),count=Math.max(1,Math.ceil(r.height/s/16)+3),end=Math.min(board.tracks,start+count);metrics.visibleTracks=Math.max(0,end-start);
         ctx.strokeStyle='#263a4b';ctx.lineWidth=1/s;
-        for(let lane=start;lane<end;lane++){ctx.beginPath();ctx.moveTo(Math.max(0,minX),lane*16);ctx.lineTo(Math.min(board.endAt,maxX),lane*16);ctx.stroke();}
+        for(let lane=start;lane<end;lane+=Math.max(1,Math.floor(1/(16*s)))){ctx.beginPath();ctx.moveTo(Math.max(0,minX),lane*16);ctx.lineTo(Math.min(board.endAt,maxX),lane*16);ctx.stroke();}
         const detailed=(maxX-minX)*count<18000&&s>.7;
         if(detailed){const layout=M.layout(board,{minX:minX-2,maxX:maxX+2,start,count});metrics.visibleNodes=layout.cells.length;
           for(const cell of layout.cells){trajectory(cell);if(s>2){label(cell.label,cell.x+1,cell.lane*16-3,'#819ab0');}}
           ctx.strokeStyle='#c8dde6';ctx.lineWidth=Math.max(.3,1.6/s);ctx.lineCap='round';ctx.beginPath();for(const wall of layout.walls){ctx.moveTo(wall.x-.35,wall.y);ctx.lineTo(wall.x+.35,wall.y);}ctx.stroke();
-        }else{ctx.fillStyle='#66869b44';ctx.fillRect(Math.max(0,minX),Math.max(0,minY),Math.min(board.endAt,maxX)-Math.max(0,minX),Math.min(board.bounds.maxY,(r.height-camera.y)/s)-Math.max(0,minY));label('缩放后查看硬球与固定反射器',minX+15/s,minY+24/s);}
+        }else overview(minX,maxX,start,end);
         if(minX<3)for(const p of board.inputs)if(p.lane>=start&&p.lane<end)label(p.label+(p.bit?' ['+p.bit+']':''),-12/s,p.lane*16-5/s,'#a5d7f5');
         if(maxX>=board.endAt)for(const p of [...board.outputs,...board.delays])if(p.lane>=start&&p.lane<end){ctx.strokeStyle='#85dbad';ctx.lineWidth=1.5/s;ctx.beginPath();ctx.moveTo(board.endAt,p.lane*16-3);ctx.lineTo(board.endAt,p.lane*16+3);ctx.stroke();label((p.sourceId?'下一状态 · ':'输出 · ')+p.label,board.endAt+8/s,p.lane*16+4/s,'#a0e9c1');}
         for(const p of status?.particles||[]){ctx.fillStyle='#efd8a1';ctx.beginPath();ctx.arc(p.x,p.y,Math.max(1,2/s),0,Math.PI*2);ctx.fill();if(s>3){ctx.strokeStyle='#f7f3dd';ctx.lineWidth=.8/s;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+p.vx*1.8,p.y+p.vy*1.8);ctx.stroke();}}
-        const key=start+':'+count;if(key!==viewKey){viewKey=key;send('view',{view:{start,count}});}
+        const resolution=Math.ceil(r.height),key=start+':'+count+':'+resolution;if(key!==viewKey){viewKey=key;send('view',{view:{start,count,resolution}});}
       }
       metrics.frameMs=performance.now()-started;
     }
