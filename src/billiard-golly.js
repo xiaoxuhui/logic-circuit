@@ -89,10 +89,10 @@
       `x = ${maxX-minX+1}, y = ${(ys.at(-1)??minY)-minY+1}, rule = ${RULE}`];
     return {text:[...comments,...lines,'',ruleText].join('\n'),rule:RULE,generation,inputs:inputs.length,outputs:board.outputs.length};
   }
-  function packageZIP(result){
+  function packageZIP(result,options={}){
     // Stored ZIP: compatible with Golly 4.x as well as 5.x. Golly 4.x does
     // not read inline RLE rules, so supply the .rule as an actual ZIP entry.
-    const encoder=new TextEncoder(),files=[[RULE+'.rule',ruleText],['Circuit.rle',result.text],['README.txt',
+    const encoder=new TextEncoder(),files=options.files||[[RULE+'.rule',ruleText],['Circuit.rle',result.text],['README.txt',
       '台球计算机 → Golly\n\n在 Golly 选择 File → Open，打开这个 ZIP。规则会自动安装，再点击 Circuit.rle。\n也可解压，将 '+RULE+'.rule 放入 Golly 的 Rules 目录后打开 Circuit.rle。\n\n3 代 = 1 个台球时间单位。第 '+result.generation+' 代读取输出。\n输入、输出坐标在 RLE 注释（Pattern Info）中。重置到第 0 代后，把输入格设为状态 2 表示 1，清空表示 0。不要删除辅助球或反射器。\n延迟线表示本拍状态输入和下一状态输出，未构造物理闭环。\n']],parts=[],directory=[];let offset=0;
     function crc(bytes){let value=0xffffffff;for(const byte of bytes){value^=byte;for(let i=0;i<8;i++)value=value>>>1^(value&1?0xedb88320:0);}return (value^0xffffffff)>>>0;}
     for(const [filename,text] of files){const name=encoder.encode(filename),bytes=encoder.encode(text),checksum=crc(bytes),header=new Uint8Array(30+name.length),h=new DataView(header.buffer);h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x800,true);h.setUint32(14,checksum,true);h.setUint32(18,bytes.length,true);h.setUint32(22,bytes.length,true);h.setUint16(26,name.length,true);header.set(name,30);

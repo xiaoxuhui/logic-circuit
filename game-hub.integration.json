@@ -17,6 +17,8 @@
     "src/minecraft-redstone.js",
     "src/minecraft-model.js",
     "src/minecraft-view.js",
+    "src/redstone-golly.js",
+    "src/redstone-golly-worker.js",
     "src/domino-model.js",
     "src/conway-exchange.js",
     "src/conway-life.js",
