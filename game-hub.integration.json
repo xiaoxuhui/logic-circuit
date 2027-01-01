@@ -12,6 +12,7 @@
     "src/core.js",
     "src/expanded.js",
     "src/app.js",
+    "src/recording.js",
     "src/presets.js",
     "src/beta-preset.js",
     "src/minecraft-redstone.js",

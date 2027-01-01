@@ -87,3 +87,11 @@ dialog.minecraft-mode{position:fixed;inset:0;width:100vw;height:100dvh;max-width
 
 .marble-output.bus{display:block}.marble-output.bus b{display:block;font:15px monospace;overflow-wrap:anywhere;margin-top:6px}.marble-output.bus b small{display:block;margin-top:4px}.marble-dialog .input-bus-row small{color:#a8bfd1;overflow-wrap:anywhere}
 .marble-dialog .marble-export-name{display:block;color:#a8bfd1;font-size:12px}.marble-export-name input{width:100%;box-sizing:border-box;margin:6px 0 14px}.marble-dialog .domino-header nav{flex-wrap:wrap}.marble-dialog .domino-header h2{white-space:nowrap}
+
+.record-screen.subtle{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.record-screen::before{content:"";background:#ff7777;width:9px;height:9px;border-radius:50%;flex:none}
+.record-screen.subtle[aria-pressed=true]{background:#47242c;color:#ffcfce;border-color:#c85965}
+.record-screen[aria-pressed=true]::before{border-radius:2px}
+.library .record-screen{margin:0 0 12px;flex:none}
+.record-notice{position:fixed;bottom:54px;left:50%;transform:translateX(-50%);z-index:1000;pointer-events:none;max-width:90vw;width:max-content;padding:10px 14px;border:1px solid #47645e;border-radius:8px;background:#152a27;color:#d7f5e7;font-size:13px;box-shadow:0 3px 14px #0005}
+@media(max-width:700px){.library .record-screen{font-size:10px;padding:7px 1px;gap:4px}.library .record-screen[aria-pressed=true]{white-space:normal;flex-direction:column}}
